@@ -28,6 +28,7 @@ final class GlassesLink {
     private(set) var audioActive = false
 
     @ObservationIgnored var onButton: ((String) -> Void)?
+    @ObservationIgnored var onConnected: (() -> Void)?
     @ObservationIgnored var onLost: (() -> Void)?
     @ObservationIgnored var onGiveUp: (() -> Void)?
     @ObservationIgnored var onAudioLost: (() -> Void)?
@@ -76,7 +77,7 @@ final class GlassesLink {
                     for try await jpeg in reader.frames(video) {
                         guard let pixel = JPEGFrame.decode(jpeg) else { continue }
                         self.hub.video(pixel, time: CMClockGetTime(CMClockGetHostTimeClock()))
-                        if !gotFrame { gotFrame = true; failures = 0; self.state = .connected }
+                        if !gotFrame { gotFrame = true; failures = 0; self.state = .connected; self.onConnected?() }
                     }
                     reason = "映像の配信が終了しました。"
                 } catch { reason = AppError.wrap(error, title: "").advice }

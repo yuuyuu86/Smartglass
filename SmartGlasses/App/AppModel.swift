@@ -106,6 +106,7 @@ final class AppModel {
             guard let self, let action = settings.data.glassesButtons[press] else { return }
             perform(action)
         }
+        glasses.onConnected = { [weak self] in if self?.error?.recovery == .reconnectGlasses { self?.error = nil } }
         glasses.onLost = { [weak self] in
             guard let self else { return }
             detections = []

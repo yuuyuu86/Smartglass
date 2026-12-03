@@ -127,4 +127,22 @@ final class IntegrationTests: XCTestCase {
         XCTAssertGreaterThan(count, 16000 * 13)
         link.disconnect()
     }
+
+    /// 実際に短い音声が鳴る。
+    @MainActor func testSpeechOutputPlaysToEnd() async throws {
+        _ = try env("SG_SPEAK")
+        let speech = SpeechOutput()
+        for (text, language) in [("確認です", "ja"), ("Test", "en")] {
+            let start = Date()
+            try speech.speak(text, language: language, settings: SettingsData())
+            XCTAssertTrue(speech.isSpeaking)
+            for _ in 0..<150 where speech.isSpeaking { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertFalse(speech.isSpeaking)
+            print("RESULT speech \(language): \(Date().timeIntervalSince(start))秒")
+        }
+        try speech.speak("停止できることを確認するための長い文章です。", language: "ja", settings: SettingsData())
+        try await Task.sleep(for: .milliseconds(300))
+        speech.stop()
+        XCTAssertFalse(speech.isSpeaking)
+    }
 }
