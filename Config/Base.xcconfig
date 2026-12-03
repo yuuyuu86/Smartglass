@@ -1,0 +1,4 @@
+// 既定はアドホック署名。自分の証明書を使う場合は Config/Local.xcconfig を作成する。
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+#include? "Local.xcconfig"

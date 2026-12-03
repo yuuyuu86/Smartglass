@@ -1,0 +1,68 @@
+name: SmartGlasses
+options:
+  bundleIdPrefix: io.github.yuuyuu86
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  WhisperBinary:
+    path: Packages/WhisperBinary
+targets:
+  SmartGlasses:
+    type: application
+    platform: macOS
+    sources: [SmartGlasses]
+    dependencies:
+      - package: WhisperBinary
+    info:
+      path: SmartGlasses/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Smart Glasses
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSCameraUsageDescription: 映像の表示、写真撮影、録画、文字翻訳、物体認識にカメラを使用します。
+        NSMicrophoneUsageDescription: 録音、録画の音声、文字起こし、会話翻訳にマイクを使用します。
+        NSSpeechRecognitionUsageDescription: 音声の文字起こしにmacOSの音声認識を使用します。
+        NSLocalNetworkUsageDescription: 同じネットワーク上のスマートグラスやローカルAIに接続します。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: SmartGlasses/Resources/SmartGlasses.entitlements
+      properties:
+        com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.cs.disable-library-validation: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yuuyuu86.smartglasses
+        PRODUCT_NAME: SmartGlasses
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+  SmartGlassesTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: SmartGlasses
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.yuuyuu86.smartglasses.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SmartGlasses:
+    build:
+      targets: {SmartGlasses: all, SmartGlassesTests: [test]}
+    test:
+      targets: [SmartGlassesTests]

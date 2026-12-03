@@ -1,0 +1,16 @@
+.DS_Store
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.build/
+# xcodegen generate で再生成する
+SmartGlasses.xcodeproj/
+# 個人の署名設定
+Config/Local.xcconfig
+# モデルは同梱しない(YOLO26nはAGPL-3.0)
+*.mlpackage
+*.mlmodelc
+ggml-*.bin
+__pycache__/
+firmware/SmartGlassesXIAO/secrets.h
