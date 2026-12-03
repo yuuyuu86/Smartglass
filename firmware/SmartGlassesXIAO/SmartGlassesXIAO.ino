@@ -1,4 +1,4 @@
-// XIAO ESP32S3 Sense 用ファームウェア案。【実機未検証】
+// XIAO ESP32S3 Sense 用ファームウェア。LEDとボタンは実機未検証
 // 必要: Arduino-ESP32 3.x(3.3.13でコンパイル確認)、ボード「XIAO_ESP32S3」
 // 注意: ツール > PSRAM を「OPI PSRAM」にする(初期設定は無効で、カメラが動かない)
 // 通信形式: docs/glasses-protocol.md
@@ -56,18 +56,35 @@ static esp_err_t streamHandler(httpd_req_t* req) {
   return result;
 }
 
+// マイクの直流成分(実測で約1400)を取り除く。残すと、アプリが無音を発話と誤判定する。
+static void removeOffset(int16_t* samples, size_t count) {
+  static float offset = 0;
+  static bool primed = false;
+  if (!primed && count > 0) {
+    float sum = 0;
+    for (size_t i = 0; i < count; i++) sum += samples[i];
+    offset = sum / count;
+    primed = true;
+  }
+  for (size_t i = 0; i < count; i++) {
+    offset += (samples[i] - offset) * 0.005f;
+    samples[i] = (int16_t)constrain(samples[i] - offset, -32768.0f, 32767.0f);
+  }
+}
+
 static esp_err_t audioHandler(httpd_req_t* req) {
   if (!authorized(req)) return ESP_OK;
   if (!micReady) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "microphone unavailable");
   httpd_resp_set_type(req, "application/octet-stream");
   streams++;
-  static char buffer[1280];
+  alignas(int16_t) static char buffer[1280];
   esp_err_t result = ESP_OK;
   int misses = 0;
   while (result == ESP_OK) {
     size_t n = mic.readBytes(buffer, sizeof(buffer));
     if (n > 0) {
       misses = 0;
+      removeOffset((int16_t*)buffer, n / 2);
       result = httpd_resp_send_chunk(req, buffer, n);
     } else if (++misses >= 200) {
       result = ESP_FAIL;

@@ -4,7 +4,7 @@
 
 できること: 写真・動画・録音、文字起こし、文字翻訳、会話翻訳、読み上げ、物体認識、AIへの質問、GPT-Live音声会話、ライブラリと履歴の管理、接続テスト。
 
-**どこまで動作を確認したかは [docs/verification.md](docs/verification.md) にまとめています。** グラスの実機と、OpenAIの各サービスは未検証です。
+**どこまで動作を確認したかは [docs/verification.md](docs/verification.md) にまとめています。** グラスの実機は基板からの受信まで確認済みです。LED・ボタンと、OpenAIの各サービスは未検証です。
 
 ## 必要なもの
 
@@ -57,7 +57,7 @@ ChatGPT接続は、OpenAI公式の[オープンソース・ローカル実行ア
 ## グラス
 
 - 通信形式(暫定): [docs/glasses-protocol.md](docs/glasses-protocol.md)
-- ファームウェア案: [firmware/SmartGlassesXIAO](firmware/SmartGlassesXIAO)。`secrets.example.h` を `secrets.h` にコピーしてWi-Fi情報を入力します。
+- ファームウェア案: [firmware/SmartGlassesXIAO](firmware/SmartGlassesXIAO)。`python3 tools/setup_secrets.py` でWi-Fi情報を入力し、`secrets.h` を作ります(2.4GHzのみ)。
   - Arduino IDEのボードマネージャで「esp32 by Espressif Systems」3.xを導入します(標準構成はダウンロード約1.2GB。展開後はさらに必要)。
   - ボードは「XIAO_ESP32S3」、ツール > PSRAM は「OPI PSRAM」を選びます。初期設定の「Disabled」ではカメラが動きません。
 - グラスなしでMac側の受信を試す模擬サーバー: `python3 tools/mock_glasses.py 画像.jpg`
