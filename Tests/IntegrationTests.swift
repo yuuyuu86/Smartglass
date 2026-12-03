@@ -145,4 +145,19 @@ final class IntegrationTests: XCTestCase {
         speech.stop()
         XCTAssertFalse(speech.isSpeaking)
     }
+
+    /// 実機。トークンなしで、アプリの通信制限を通って401が返ることを確かめる。
+    func testRealGlassesReachable() async throws {
+        let host = try env("SG_REAL_GLASSES")
+        for _ in 0..<5 {
+            let resolved = await GlassesLink.resolve(host)
+            let address = try XCTUnwrap(resolved)
+            let start = Date()
+            let made = await GlassesLink.request(host: address, port: 80, path: "/sync?rec=0", token: "")
+            let request = try XCTUnwrap(made)
+            let (_, response) = try await URLSession.shared.data(for: request)
+            print("RESULT real", (response as? HTTPURLResponse)?.statusCode ?? 0, Date().timeIntervalSince(start))
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 401)
+        }
+    }
 }

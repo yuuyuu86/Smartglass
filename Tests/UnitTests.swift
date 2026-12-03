@@ -12,6 +12,26 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(s.targetLanguage, "ja")
     }
 
+    func testSettingsRepairEmptyHostAndTemporaryMicrophone() {
+        let s = SettingsData.decode(Data(#"{"glassesHost":"","microphoneID":"CADefaultDeviceAggregate-1-0"}"#.utf8))
+        XCTAssertEqual(s.glassesHost, "smartglasses.local")
+        XCTAssertEqual(s.microphoneID, "")
+    }
+
+    func testResolveReturnsIPv4() async {
+        let local = await GlassesLink.resolve("localhost")
+        XCTAssertEqual(local, "127.0.0.1")
+        let empty = await GlassesLink.resolve(" ")
+        XCTAssertNil(empty)
+    }
+
+    func testLocalNetworkDenialIsExplained() {
+        let blocked = NSError(domain: NSURLErrorDomain, code: -1009, userInfo: ["_NSURLErrorNWPathKey": "unsatisfied (Local network prohibited)"])
+        XCTAssertEqual(AppError.wrap(blocked, title: "x").recovery, .localNetworkPrivacy)
+        let offline = NSError(domain: NSURLErrorDomain, code: -1009)
+        XCTAssertEqual(AppError.wrap(offline, title: "x").recovery, .none)
+    }
+
     func testShortcutConflicts() {
         let all: [AppAction: Shortcut] = [.photo: Shortcut(key: "p"), .video: Shortcut(key: "r")]
         XCTAssertNil(Shortcut.problem(Shortcut(key: "x"), for: .photo, in: all))

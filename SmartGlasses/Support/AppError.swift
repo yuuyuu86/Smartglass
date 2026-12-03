@@ -2,7 +2,7 @@ import Foundation
 
 /// 画面に出すエラー。何が起きたかと、次に取れる操作を必ず持つ。
 struct AppError: LocalizedError, Identifiable, Equatable {
-    enum Recovery: Equatable { case none, openSettings, cameraPrivacy, microphonePrivacy, chatGPTUsage, reconnectGlasses }
+    enum Recovery: Equatable { case none, openSettings, cameraPrivacy, microphonePrivacy, chatGPTUsage, reconnectGlasses, localNetworkPrivacy }
     let id = UUID()
     let title: String
     let advice: String
@@ -11,8 +11,18 @@ struct AppError: LocalizedError, Identifiable, Equatable {
     var recoverySuggestion: String? { advice }
     static func == (a: AppError, b: AppError) -> Bool { a.title == b.title && a.advice == b.advice }
 
+    /// macOSに止められた通信は「オフライン」として返るため、経路の情報で見分ける。
+    static func isLocalNetworkBlocked(_ error: Error) -> Bool {
+        let info = (error as NSError).userInfo
+        let nested = (info[NSUnderlyingErrorKey] as? NSError)?.userInfo ?? [:]
+        return [info, nested].contains { $0["_NSURLErrorNWPathKey"].map { "\($0)".localizedCaseInsensitiveContains("local network prohibited") } ?? false }
+    }
+
     static func wrap(_ error: Error, title: String) -> AppError {
         if let error = error as? AppError { return error }
+        if isLocalNetworkBlocked(error) {
+            return AppError(title: "ローカルネットワークの使用が許可されていません", advice: "システム設定 > プライバシーとセキュリティ > ローカルネットワーク で Smart Glasses をオンにし、アプリを開き直してください。", recovery: .localNetworkPrivacy)
+        }
         if let url = error as? URLError {
             switch url.code {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:

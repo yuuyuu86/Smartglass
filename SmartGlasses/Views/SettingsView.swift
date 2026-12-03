@@ -30,6 +30,13 @@ private struct DeviceSettings: View {
                 Picker("映像の入力", selection: Binding(get: { settings.data.videoSource }, set: { model.selectVideo($0) })) {
                     ForEach(VideoSourceKind.allCases) { Text($0.label).tag($0) }
                 }
+                if settings.data.videoSource == .glasses {
+                    LabeledContent("グラスの状態") {
+                        Text(model.glasses.state.label)
+                        Button("再接続") { model.glasses.connect(settings.data) }
+                    }
+                    Text("接続先とトークンは「スマートグラス」タブで設定します。グラスの映像は、下の「Macのカメラ」には表示されません。").font(.callout).foregroundStyle(.secondary)
+                }
                 Picker("Macのカメラ", selection: Binding(get: { settings.data.cameraID }, set: { model.selectVideo(.mac, camera: $0) })) {
                     Text("標準のカメラ").tag("")
                     ForEach(model.mac.cameras) { Text($0.name).tag($0.id) }
@@ -44,7 +51,7 @@ private struct DeviceSettings: View {
                     if !settings.data.microphoneID.isEmpty, !model.mac.microphones.contains(where: { $0.id == settings.data.microphoneID }) { Text("未接続のマイク").tag(settings.data.microphoneID) }
                 }
                 .disabled(settings.data.useGlassesMicrophone)
-                Toggle("グラスのマイクを使う(実機未検証)", isOn: $settings.data.useGlassesMicrophone)
+                Toggle("グラスのマイクを使う", isOn: $settings.data.useGlassesMicrophone)
                 if model.microphoneInUse { Text("マイクの使用中は変更できません。").font(.callout).foregroundStyle(.secondary) }
             }
             .disabled(model.microphoneInUse)
@@ -76,21 +83,22 @@ private struct DeviceSettings: View {
 private struct GlassesSettings: View {
     @Environment(AppModel.self) private var model
     @State private var token = ""
+    @State private var loaded = false
 
     var body: some View {
         @Bindable var settings = model.settings
         Form {
             Section {
-                Text("XIAO ESP32S3 Senseとの通信は暫定仕様です。遅延・画質・音質・同時取得は、実機の到着後に検証します。").foregroundStyle(.secondary)
+                Text("XIAO ESP32S3 Senseとの通信は暫定仕様です。映像と音声は実機で受信を確認済みです。遅延・画質・音質は検証中です。").foregroundStyle(.secondary)
                 TextField("接続先", text: $settings.data.glassesHost, prompt: Text("smartglasses.local または IPアドレス"))
                 TextField("映像のポート", value: $settings.data.glassesVideoPort, format: .number.grouping(.never))
                 TextField("音声のポート", value: $settings.data.glassesAudioPort, format: .number.grouping(.never))
                 TextField("状態同期のポート", value: $settings.data.glassesControlPort, format: .number.grouping(.never))
-                SecureField("接続トークン(任意)", text: $token).onSubmit { GlassesLink.token = token }
+                SecureField("接続トークン(任意)", text: $token).onChange(of: token) { if loaded { GlassesLink.token = token.trimmingCharacters(in: .whitespacesAndNewlines) } }
                 Toggle("切断時に自動で再接続", isOn: $settings.data.glassesAutoReconnect)
                 LabeledContent("状態", value: model.glasses.state.label)
                 HStack {
-                    Button("接続") { GlassesLink.token = token; model.selectVideo(.glasses) }.disabled(settings.data.glassesHost.isEmpty || model.isRecording)
+                    Button("接続") { model.selectVideo(.glasses) }.disabled(settings.data.glassesHost.isEmpty || model.isRecording)
                     if settings.data.videoSource == .glasses { Button("切断してMacのカメラに戻す") { model.selectVideo(.mac) }.disabled(model.isRecording) }
                 }
             } header: { Text("接続") } footer: { Text("通信は暗号化されません。信頼できるWi-Fiで使用してください。") }
@@ -107,7 +115,11 @@ private struct GlassesSettings: View {
                 }
             } header: { Text("ボタン操作(実機未検証)") }
         }
-        .onAppear { token = GlassesLink.token }
+        .task {
+            token = GlassesLink.token
+            await Task.yield()
+            loaded = true
+        }
         .onChange(of: settings.data.glassesHost) { model.glasses.refreshConfiguration(settings.data) }
     }
 }

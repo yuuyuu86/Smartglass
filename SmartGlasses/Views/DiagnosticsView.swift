@@ -82,6 +82,12 @@ struct DiagnosticsView: View {
         }
     }
 
+    private func glassesAddress(_ s: SettingsData) async throws -> String {
+        guard !s.glassesHost.trimmingCharacters(in: .whitespaces).isEmpty else { return "" }
+        guard let address = await GlassesLink.resolve(s.glassesHost) else { throw GlassesLink.notFound(s.glassesHost) }
+        return address
+    }
+
     private func perform(_ check: Check) async throws -> Outcome {
         let s = model.settings.data
         switch check {
@@ -105,7 +111,7 @@ struct DiagnosticsView: View {
             try model.speech.playTone(deviceUID: s.outputDeviceUID)
             return .ask("テスト音は聞こえましたか?")
         case .glasses:
-            guard let r = GlassesLink.request(host: s.glassesHost, port: s.glassesControlPort, path: "/sync?rec=\(s.glassesLampSync && model.isRecording ? 1 : 0)", token: GlassesLink.token) else { return .unknown("接続先が未設定です。設定 > スマートグラス で入力してください。") }
+            guard let r = GlassesLink.request(host: try await glassesAddress(s), port: s.glassesControlPort, path: "/sync?rec=\(s.glassesLampSync && model.isRecording ? 1 : 0)", token: GlassesLink.token) else { return .unknown("接続先が未設定です。設定 > スマートグラス で入力してください。") }
             let (data, response) = try await URLSession.shared.data(for: r)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401 { return .failed("接続トークンが一致しません。設定 > スマートグラス を確認してください。") }
@@ -113,7 +119,7 @@ struct DiagnosticsView: View {
             return .passed("応答がありました" + ((json["rssi"] as? Int).map { "(Wi-Fi \($0) dBm)" } ?? ""))
         case .stream:
             if model.glasses.state == .connected { return .passed("グラスの映像を受信中です") }
-            guard let r = GlassesLink.request(host: s.glassesHost, port: s.glassesVideoPort, path: "/stream", token: GlassesLink.token) else { return .unknown("接続先が未設定です。設定 > スマートグラス で入力してください。") }
+            guard let r = GlassesLink.request(host: try await glassesAddress(s), port: s.glassesVideoPort, path: "/stream", token: GlassesLink.token) else { return .unknown("接続先が未設定です。設定 > スマートグラス で入力してください。") }
             let reader = MJPEGReader()
             for try await jpeg in reader.frames(r) {
                 if let p = JPEGFrame.decode(jpeg) { return .passed("映像を取得しました(\(CVPixelBufferGetWidth(p))×\(CVPixelBufferGetHeight(p)))") }

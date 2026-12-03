@@ -113,8 +113,8 @@ final class AppModel {
             show(AppError(title: "グラスとの接続が切れました", advice: settings.data.glassesAutoReconnect ? "自動で再接続しています。録画中だった場合は、そこまでを保存します。" : "再接続してください。", recovery: .reconnectGlasses))
             if recording == .video { Task { await self.stopRecording() } }
         }
-        glasses.onGiveUp = { [weak self] in
-            self?.show(AppError(title: "グラスに接続できません", advice: "グラスの電源、Wi-Fi、設定の接続先を確認してから再試行してください。", recovery: .reconnectGlasses))
+        glasses.onGiveUp = { [weak self] error in
+            self?.show(error ?? AppError(title: "グラスに接続できません", advice: "グラスの電源、Wi-Fi、設定の接続先を確認してから再試行してください。", recovery: .reconnectGlasses))
         }
         glasses.onAudioLost = { [weak self] in self?.microphoneLost("グラスのマイク") }
         speech.onSpeaking = { [weak self] in self?.router.segments?.setMuted($0) }
@@ -149,6 +149,7 @@ final class AppModel {
         case .openSettings: sheet = nil; section = .settings
         case .cameraPrivacy: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!)
         case .microphonePrivacy: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+        case .localNetworkPrivacy: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
         case .chatGPTUsage: NSWorkspace.shared.open(ChatGPTAuth.usageURL)
         case .reconnectGlasses: glasses.connect(settings.data)
         }

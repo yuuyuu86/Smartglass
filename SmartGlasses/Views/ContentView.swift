@@ -110,7 +110,7 @@ struct ErrorBanner: View {
         switch error.recovery {
         case .none: nil
         case .openSettings: "設定を開く"
-        case .cameraPrivacy, .microphonePrivacy: "システム設定を開く"
+        case .cameraPrivacy, .microphonePrivacy, .localNetworkPrivacy: "システム設定を開く"
         case .chatGPTUsage: "利用状況を確認"
         case .reconnectGlasses: "再接続"
         }

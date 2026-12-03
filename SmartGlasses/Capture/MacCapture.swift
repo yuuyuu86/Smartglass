@@ -46,7 +46,8 @@ final class MacCapture {
                 .map { DeviceInfo(id: $0.uniqueID, name: $0.localizedName) }
         }
         cameras = list([.builtInWideAngleCamera, .external, .continuityCamera], .video)
-        microphones = list([.microphone, .external], .audio)
+        // macOSが内部で作る一時的なデバイスは、選ばせない。
+        microphones = list([.microphone, .external], .audio).filter { !$0.id.hasPrefix("CADefaultDeviceAggregate") }
         cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
         microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     }

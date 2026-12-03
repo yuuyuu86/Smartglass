@@ -118,7 +118,7 @@ struct SettingsData: Codable, Equatable {
     var useGlassesMicrophone = false
     var outputDeviceUID = ""
 
-    var glassesHost = ""
+    var glassesHost = "smartglasses.local"
     var glassesVideoPort = 81
     var glassesControlPort = 80
     var glassesAudioPort = 82
@@ -178,7 +178,11 @@ struct SettingsData: Codable, Equatable {
                (try? JSONDecoder().decode(SettingsData.self, from: json)) != nil { merged = trial }
         }
         guard let json = try? JSONSerialization.data(withJSONObject: merged) else { return defaults }
-        return (try? JSONDecoder().decode(SettingsData.self, from: json)) ?? defaults
+        var result = (try? JSONDecoder().decode(SettingsData.self, from: json)) ?? defaults
+        // 以前の版で空のまま保存された接続先と、毎回変わる一時的なマイクを直す。
+        if result.glassesHost.trimmingCharacters(in: .whitespaces).isEmpty { result.glassesHost = defaults.glassesHost }
+        if result.microphoneID.hasPrefix("CADefaultDeviceAggregate") { result.microphoneID = "" }
+        return result
     }
 }
 

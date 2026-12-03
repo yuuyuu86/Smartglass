@@ -30,7 +30,7 @@ final class GlassesLink {
     @ObservationIgnored var onButton: ((String) -> Void)?
     @ObservationIgnored var onConnected: (() -> Void)?
     @ObservationIgnored var onLost: (() -> Void)?
-    @ObservationIgnored var onGiveUp: (() -> Void)?
+    @ObservationIgnored var onGiveUp: ((AppError?) -> Void)?
     @ObservationIgnored var onAudioLost: (() -> Void)?
     /// 録画・録音中かどうか。ランプの点灯に使う。
     @ObservationIgnored var isRecording: () -> Bool = { false }
@@ -40,6 +40,7 @@ final class GlassesLink {
     @ObservationIgnored private var audioStart: Task<Void, Error>?
     @ObservationIgnored private var controlTask: Task<Void, Never>?
     @ObservationIgnored private var lastButton: Int?
+    @ObservationIgnored private var address: String?
     static let maximumRetries = 6
 
     init(hub: MediaHub) { self.hub = hub }
@@ -47,6 +48,27 @@ final class GlassesLink {
     static var token: String {
         get { Keychain.read("glasses-token").flatMap { String(data: $0, encoding: .utf8) } ?? "" }
         set { if newValue.isEmpty { Keychain.delete("glasses-token") } else { try? Keychain.write(Data(newValue.utf8), account: "glasses-token") } }
+    }
+
+    /// 名前をIPv4アドレスに変換する。「.local」をURLSessionに任せると、IPv6の応答待ちで時間切れになることがある。
+    nonisolated static func resolve(_ host: String) async -> String? {
+        let name = host.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        return await Task.detached {
+            var hints = addrinfo()
+            hints.ai_family = AF_INET
+            hints.ai_socktype = SOCK_STREAM
+            var list: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(name, nil, &hints, &list) == 0, let list else { return nil }
+            defer { freeaddrinfo(list) }
+            var text = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(list.pointee.ai_addr, list.pointee.ai_addrlen, &text, socklen_t(text.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
+            return String(cString: text)
+        }.value
+    }
+
+    static func notFound(_ host: String) -> AppError {
+        AppError(title: "グラスが見つかりません", advice: "「\(host)」が見つかりません。グラスの電源と、Macが同じWi-Fiにいるかを確認してください。見つからないときは、接続先にIPアドレスを入力してください。", recovery: .openSettings)
     }
 
     static func request(host: String, port: Int, path: String, token: String, timeout: TimeInterval = 5) -> URLRequest? {
@@ -64,15 +86,21 @@ final class GlassesLink {
     func connect(_ s: SettingsData) {
         disconnect()
         let token = Self.token
-        guard let video = Self.request(host: s.glassesHost, port: s.glassesVideoPort, path: "/stream", token: token) else { state = .notConfigured; return }
+        guard !s.glassesHost.trimmingCharacters(in: .whitespaces).isEmpty else { state = .notConfigured; return }
         state = .connecting
         videoTask = Task { [weak self] in
             var failures = 0
+            var lastError: AppError?
             while !Task.isCancelled {
                 guard let self else { return }
                 var gotFrame = false
                 var reason = ""
                 do {
+                    // アドレスは変わることがあるため、つなぐたびに調べ直す。
+                    guard let address = await Self.resolve(s.glassesHost),
+                          let video = Self.request(host: address, port: s.glassesVideoPort, path: "/stream", token: token) else { throw Self.notFound(s.glassesHost) }
+                    try Task.checkCancellation()
+                    self.address = address
                     let reader = MJPEGReader()
                     for try await jpeg in reader.frames(video) {
                         guard let pixel = JPEGFrame.decode(jpeg) else { continue }
@@ -80,7 +108,12 @@ final class GlassesLink {
                         if !gotFrame { gotFrame = true; failures = 0; self.state = .connected; self.onConnected?() }
                     }
                     reason = "映像の配信が終了しました。"
-                } catch { reason = AppError.wrap(error, title: "").advice }
+                } catch {
+                    let wrapped = AppError.wrap(error, title: "グラスに接続できません")
+                    reason = wrapped.advice
+                    // 許可がない場合は、再試行しても直らない。
+                    if wrapped.recovery == .localNetworkPrivacy { failures = Self.maximumRetries; lastError = wrapped }
+                }
                 if Task.isCancelled { return }
                 self.controlAvailable = false
                 if gotFrame { self.hub.clearVideo(); self.onLost?() }
@@ -92,7 +125,7 @@ final class GlassesLink {
                     self.controlTask = nil
                     self.battery = nil
                     self.signal = nil
-                    self.onGiveUp?()
+                    self.onGiveUp?(lastError)
                     return
                 }
                 self.state = .reconnecting(failures)
@@ -110,7 +143,7 @@ final class GlassesLink {
     /// 録画状態を送り、ボタン操作と電池残量を受け取る。途絶えるとグラス側が自動で消灯する。
     private func sync(_ s: SettingsData, token: String) async {
         let lamp = s.glassesLampSync && isRecording() ? 1 : 0
-        guard let request = Self.request(host: s.glassesHost, port: s.glassesControlPort, path: "/sync?rec=\(lamp)", token: token, timeout: 2) else { return }
+        guard let address, let request = Self.request(host: address, port: s.glassesControlPort, path: "/sync?rec=\(lamp)", token: token, timeout: 2) else { return }
         let json = try? await URLSession.shared.data(for: request)
         guard !Task.isCancelled else { return }
         guard let json, (json.1 as? HTTPURLResponse)?.statusCode == 200,
@@ -135,7 +168,11 @@ final class GlassesLink {
     }
 
     private func openAudio(_ s: SettingsData) async throws {
-        guard let request = Self.request(host: s.glassesHost, port: s.glassesAudioPort, path: "/audio", token: Self.token) else {
+        guard !s.glassesHost.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw AppError(title: "グラスの接続先が未設定です", advice: "設定 > スマートグラス で接続先を入力してください。", recovery: .openSettings)
+        }
+        guard let address = await Self.resolve(s.glassesHost) else { throw Self.notFound(s.glassesHost) }
+        guard let request = Self.request(host: address, port: s.glassesAudioPort, path: "/audio", token: Self.token) else {
             throw AppError(title: "グラスの接続先が未設定です", advice: "設定 > スマートグラス で接続先を入力してください。", recovery: .openSettings)
         }
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -173,6 +210,7 @@ final class GlassesLink {
         battery = nil
         signal = nil
         lastButton = nil
+        address = nil
         state = .disconnected
     }
 }
