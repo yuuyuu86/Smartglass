@@ -58,6 +58,8 @@ ChatGPT接続は、OpenAI公式の[オープンソース・ローカル実行ア
 
 - 通信形式(暫定): [docs/glasses-protocol.md](docs/glasses-protocol.md)
 - ファームウェア案: [firmware/SmartGlassesXIAO](firmware/SmartGlassesXIAO)。`secrets.example.h` を `secrets.h` にコピーしてWi-Fi情報を入力します。
+  - Arduino IDEのボードマネージャで「esp32 by Espressif Systems」3.xを導入します(標準構成はダウンロード約1.2GB。展開後はさらに必要)。
+  - ボードは「XIAO_ESP32S3」、ツール > PSRAM は「OPI PSRAM」を選びます。初期設定の「Disabled」ではカメラが動きません。
 - グラスなしでMac側の受信を試す模擬サーバー: `python3 tools/mock_glasses.py 画像.jpg`
 
 ## 構成

@@ -1,5 +1,6 @@
-// XIAO ESP32S3 Sense 用ファームウェア案。【実機未検証・未コンパイル】
-// 必要: Arduino-ESP32 3.x、ボード「XIAO_ESP32S3」、PSRAM: OPI PSRAM
+// XIAO ESP32S3 Sense 用ファームウェア案。【実機未検証】
+// 必要: Arduino-ESP32 3.x(3.3.13でコンパイル確認)、ボード「XIAO_ESP32S3」
+// 注意: ツール > PSRAM を「OPI PSRAM」にする(初期設定は無効で、カメラが動かない)
 // 通信形式: docs/glasses-protocol.md
 #include <ESP_I2S.h>
 #include <ESPmDNS.h>
@@ -14,6 +15,7 @@ constexpr int LED_PIN = D0;     // 録画・録音ランプ(HIGHで点灯)
 constexpr int BUTTON_PIN = D1;  // ボタン(押すとGND)
 
 static I2SClass mic;
+static bool cameraReady = false, micReady = false;
 static std::atomic<int> streams{0};
 static std::atomic<bool> recording{false};
 static std::atomic<uint32_t> lastSync{0};
@@ -31,12 +33,19 @@ static bool authorized(httpd_req_t* req) {
 
 static esp_err_t streamHandler(httpd_req_t* req) {
   if (!authorized(req)) return ESP_OK;
+  if (!cameraReady) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "camera unavailable");
   httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=frame");
   streams++;
   esp_err_t result = ESP_OK;
+  int misses = 0;  // 取得できない状態が続いたら配信を終え、Mac側に再接続させる
   while (result == ESP_OK) {
     camera_fb_t* fb = esp_camera_fb_get();
-    if (!fb) { delay(10); continue; }
+    if (!fb) {
+      if (++misses >= 5) { result = ESP_FAIL; break; }
+      delay(10);
+      continue;
+    }
+    misses = 0;
     char head[96];
     int n = snprintf(head, sizeof(head), "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n", (unsigned)fb->len);
     result = httpd_resp_send_chunk(req, head, n);
@@ -49,13 +58,22 @@ static esp_err_t streamHandler(httpd_req_t* req) {
 
 static esp_err_t audioHandler(httpd_req_t* req) {
   if (!authorized(req)) return ESP_OK;
+  if (!micReady) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "microphone unavailable");
   httpd_resp_set_type(req, "application/octet-stream");
   streams++;
   static char buffer[1280];
   esp_err_t result = ESP_OK;
+  int misses = 0;
   while (result == ESP_OK) {
     size_t n = mic.readBytes(buffer, sizeof(buffer));
-    if (n > 0) result = httpd_resp_send_chunk(req, buffer, n); else delay(5);
+    if (n > 0) {
+      misses = 0;
+      result = httpd_resp_send_chunk(req, buffer, n);
+    } else if (++misses >= 200) {
+      result = ESP_FAIL;
+    } else {
+      delay(5);
+    }
   }
   streams--;
   return result;
@@ -127,9 +145,12 @@ void setup() {
   Serial.begin(115200);
   pinMode(LED_PIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  if (!startCamera()) Serial.println("camera failed");
+  if (!psramFound()) Serial.println("PSRAM not found: Tools > PSRAM > OPI PSRAM");
+  cameraReady = psramFound() && startCamera();
+  if (!cameraReady) Serial.println("camera failed");
   mic.setPinsPdmRx(42, 41);
-  if (!mic.begin(I2S_MODE_PDM_RX, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO)) Serial.println("mic failed");
+  micReady = mic.begin(I2S_MODE_PDM_RX, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+  if (!micReady) Serial.println("mic failed");
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
