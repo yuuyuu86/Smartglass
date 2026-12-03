@@ -1,0 +1,101 @@
+import AppKit
+import XCTest
+@testable import SmartGlasses
+
+/// 実モデルと実サービスを使う確認。必要な環境変数がなければ省略する(README参照)。
+final class IntegrationTests: XCTestCase {
+    private func env(_ key: String) throws -> String {
+        guard let v = ProcessInfo.processInfo.environment[key], !v.isEmpty else { throw XCTSkip("\(key) が未設定") }
+        return v
+    }
+
+    func testWhisperJapaneseAndEnglish() async throws {
+        let model = URL(fileURLWithPath: try env("SG_WHISPER_MODEL"))
+        for (key, language) in [("SG_AUDIO_JA", "ja"), ("SG_AUDIO_EN", "en")] {
+            let samples = try await Transcriber.load(URL(fileURLWithPath: env(key)))
+            let start = Date()
+            let text = try await Transcriber().transcribe(samples, engine: .whisper, language: .find(language), whisperModel: model)
+            print("RESULT whisper \(language): \(text) / \(String(format: "%.2f", Date().timeIntervalSince(start)))秒 / 音声\(samples.count / 16000)秒")
+            XCTAssertTrue(text.contains(language == "ja" ? "コーヒー" : "coffee"), text)
+        }
+    }
+
+    func testAppleSpeech() async throws {
+        for (key, language) in [("SG_AUDIO_JA", "ja"), ("SG_AUDIO_EN", "en")] {
+            let t = Transcriber()
+            let status = await t.appleStatus(.find(language))
+            print("RESULT apple speech \(language): \(status)")
+            guard status == .installed else { continue }
+            let samples = try await Transcriber.load(URL(fileURLWithPath: env(key)))
+            let text = try await t.transcribe(samples, engine: .apple, language: .find(language), whisperModel: URL(fileURLWithPath: "/"))
+            print("RESULT apple speech \(language): \(text)")
+            XCTAssertFalse(text.isEmpty)
+        }
+    }
+
+    func testAppleTranslation() async throws {
+        _ = try env("SG_AUDIO_EN")
+        for (s, t, text) in [("en", "ja", "The coffee here is really good."), ("ja", "en", "ここのコーヒーは本当においしいです。")] {
+            let status = await AppleTranslator.status(s, t)
+            print("RESULT translation \(s)>\(t): \(status)")
+            guard status == .installed else { continue }
+            let out = try await AppleTranslator.translate(text, from: s, to: t)
+            print("RESULT translation: \(out)")
+            XCTAssertNotEqual(out, text)
+        }
+    }
+
+    func testTextRecognition() async throws {
+        for (text, language) in [("出口はこちらです", "ja"), ("Coffee is ready", "en"), ("今天天气很好", "zh-Hans")] {
+            let image = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
+                NSColor.white.setFill(); r.fill()
+                (text as NSString).draw(at: NSPoint(x: 40, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 64), .foregroundColor: NSColor.black])
+                return true
+            }
+            let result = try await TextReader.read(image.cgImage(forProposedRect: nil, context: nil, hints: nil)!, language: language)
+            print("RESULT ocr \(language): \(result)")
+            XCTAssertEqual(result.replacingOccurrences(of: " ", with: ""), text.replacingOccurrences(of: " ", with: ""))
+        }
+    }
+
+    func testDetectors() async throws {
+        let image = NSImage(contentsOfFile: try env("SG_IMAGE"))!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        let pixel = JPEGFrame.pixelBuffer(image)!
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mlmodelc")
+        defer { try? FileManager.default.removeItem(at: target) }
+        try await Detector.installPackage(zip: URL(fileURLWithPath: env("SG_YOLO_ZIP")), to: target)
+        let d = Detector()
+        for kind in [DetectorKind.vision, .yolo, .yolo] {
+            let start = Date()
+            let found = try await d.detect(pixel, kind: kind, yolo: target, minimum: 0.4)
+            print("RESULT \(kind): \(Int(Date().timeIntervalSince(start) * 1000))ms", found.map { "\($0.name) \($0.confidence) \($0.box)" })
+            XCTAssertTrue(found.contains { $0.label == "person" })
+        }
+    }
+
+    func testLocalAI() async throws {
+        let model = try env("SG_OLLAMA_MODEL")
+        let client = LocalAIClient(baseURL: "http://127.0.0.1:11434")
+        let text = try await client.ask(model: model, question: "日本の首都は?一語で答えてください。", instructions: "簡潔に答えてください。", imageJPEG: nil) { _ in }
+        print("RESULT ollama: \(text)")
+        XCTAssertTrue(text.contains("東京"))
+        if try await !client.supportsImages(model) {
+            do { _ = try await client.ask(model: model, question: "?", instructions: nil, imageJPEG: Data([1])) { _ in }; XCTFail() } catch { XCTAssertTrue("\(error)".contains("画像")) }
+        }
+    }
+
+    @MainActor func testGlassesStreamReconnects() async throws {
+        let port = try env("SG_GLASSES_PORT")
+        let hub = MediaHub()
+        let link = GlassesLink(hub: hub)
+        var s = SettingsData()
+        s.glassesHost = "127.0.0.1"
+        s.glassesVideoPort = Int(port)!
+        link.connect(s)
+        XCTAssertNotEqual(link.state, .connected)
+        for _ in 0..<50 where link.state != .connected { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(link.state, .connected)
+        XCTAssertNotNil(hub.latest)
+        link.disconnect()
+    }
+}

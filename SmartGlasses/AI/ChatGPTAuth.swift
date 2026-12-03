@@ -289,7 +289,7 @@ final class LoopbackListener: @unchecked Sendable {
         self.listener = listener
         listener.newConnectionHandler = { [weak self] in self?.handle($0) }
         return try await withCheckedThrowingContinuation { c in
-            var done = false
+            nonisolated(unsafe) var done = false // 同じ直列キューからだけ触る
             listener.stateUpdateHandler = { state in
                 guard !done else { return }
                 switch state {
