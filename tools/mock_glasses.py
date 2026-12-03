@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """グラスの代わりになる模擬サーバー。実機の検証ではなく、Mac側の受信処理を確認するためのもの。
 
-使い方: python3 tools/mock_glasses.py 画像.jpg [画像2.jpg ...] [--audio 16k-mono.wav] [--video-port 8181] [--no-control]
-80番と82番を使わない --no-control では映像だけを配信する。
+使い方: python3 tools/mock_glasses.py 画像.jpg [画像2.jpg ...] [--audio 16k-mono.wav]
+アプリの設定で、接続先を 127.0.0.1、ポートを 映像8181・音声8182・状態同期8180 にする。
 標準入力に single / double / long を入力するとボタン操作になる。
 """
 import argparse, json, math, struct, sys, threading, time, wave
@@ -11,8 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 p = argparse.ArgumentParser()
 p.add_argument("images", nargs="+")
 p.add_argument("--audio")
-p.add_argument("--video-port", type=int, default=81)
-p.add_argument("--no-control", action="store_true")
+p.add_argument("--video-port", type=int, default=8181)
+p.add_argument("--control-port", type=int, default=8180)
+p.add_argument("--audio-port", type=int, default=8182)
 p.add_argument("--fps", type=float, default=15)
 p.add_argument("--bind", default="127.0.0.1")
 a = p.parse_args()
@@ -66,7 +67,7 @@ class H(BaseHTTPRequestHandler):
             else: self.send_error(404)
         except (BrokenPipeError, ConnectionResetError): print("切断", self.path, flush=True)
 
-for port in [a.video_port] + ([] if a.no_control else [80, 82]):
+for port in [a.video_port, a.control_port, a.audio_port]:
     threading.Thread(target=ThreadingHTTPServer((a.bind, port), H).serve_forever, daemon=True).start()
 print("開始", flush=True)
 for line in sys.stdin:

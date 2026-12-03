@@ -143,7 +143,9 @@ final class HistoryStore {
     @ObservationIgnored private let file: URL
 
     static var supportFolder: URL {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // 検証時に普段のデータと分けられるよう、環境変数で変更できる。
+        let override = ProcessInfo.processInfo.environment["SMARTGLASSES_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let url = override ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SmartGlasses", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url

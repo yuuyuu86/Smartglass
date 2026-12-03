@@ -105,7 +105,7 @@ struct DiagnosticsView: View {
             try model.speech.playTone(deviceUID: s.outputDeviceUID)
             return .ask("テスト音は聞こえましたか?")
         case .glasses:
-            guard let r = GlassesLink.request(host: s.glassesHost, port: 80, path: "/sync?rec=\(s.glassesLampSync && model.isRecording ? 1 : 0)", token: GlassesLink.token) else { return .unknown("接続先が未設定です。設定 > スマートグラス で入力してください。") }
+            guard let r = GlassesLink.request(host: s.glassesHost, port: s.glassesControlPort, path: "/sync?rec=\(s.glassesLampSync && model.isRecording ? 1 : 0)", token: GlassesLink.token) else { return .unknown("接続先が未設定です。設定 > スマートグラス で入力してください。") }
             let (data, response) = try await URLSession.shared.data(for: r)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401 { return .failed("接続トークンが一致しません。設定 > スマートグラス を確認してください。") }

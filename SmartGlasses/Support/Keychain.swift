@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static let service = "io.github.yuuyuu86.smartglasses"
+    private static let service = Bundle.main.bundleIdentifier ?? "io.github.yuuyuu86.smartglasses"
 
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

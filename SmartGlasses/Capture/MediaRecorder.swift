@@ -27,6 +27,7 @@ final class MediaRecorder: @unchecked Sendable {
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
                 AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
                 AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
+                AVVideoCompressionPropertiesKey: [AVVideoAllowFrameReorderingKey: false],
             ])
             input.expectsMediaDataInRealTime = true
             adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
@@ -52,7 +53,8 @@ final class MediaRecorder: @unchecked Sendable {
         queue.async { [self] in
             guard !finished, let videoInput, let adaptor, check() else { return }
             if !started { writer.startSession(atSourceTime: time); started = true }
-            guard videoInput.isReadyForMoreMediaData, !lastVideo.isValid || time > lastVideo else { return }
+            // Wi-Fi映像はまとめて届くことがある。時刻がほぼ同じフレームは書き込みエラーになるため間引く。
+            guard videoInput.isReadyForMoreMediaData, !lastVideo.isValid || (time - lastVideo).seconds >= 0.008 else { return }
             if adaptor.append(pixel, withPresentationTime: time) { lastVideo = time } else { _ = check() }
         }
     }

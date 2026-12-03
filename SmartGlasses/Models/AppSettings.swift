@@ -120,6 +120,8 @@ struct SettingsData: Codable, Equatable {
 
     var glassesHost = ""
     var glassesVideoPort = 81
+    var glassesControlPort = 80
+    var glassesAudioPort = 82
     var glassesAutoReconnect = true
     var glassesLampSync = true
     var glassesButtons: [String: AppAction] = ["single": .photo, "double": .video, "long": .translate]

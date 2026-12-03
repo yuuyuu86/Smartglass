@@ -15,7 +15,12 @@ enum TextReader {
             throw AppError(title: "\(wanted.name)の文字認識に対応していません", advice: "このmacOSで対応している言語を翻訳元に選んでください。", recovery: .openSettings)
         }
         request.recognitionLanguages = [match]
-        let result = try await request.perform(on: image)
+        let result: [RecognizedTextObservation]
+        do { result = try await request.perform(on: image) } catch {
+            // 初回はmacOSがモデルを準備中で失敗することがあるため、1回だけやり直す。
+            try await Task.sleep(for: .seconds(1))
+            result = try await request.perform(on: image)
+        }
         return result.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
 }

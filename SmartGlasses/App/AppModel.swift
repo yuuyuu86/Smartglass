@@ -317,6 +317,9 @@ final class AppModel {
             releaseMicrophone("translate")
             return
         }
+        guard !translationStarting else { return }
+        translationStarting = true
+        defer { translationStarting = false }
         do {
             try await checkTranslationReady()
             try await acquireMicrophone("translate")
@@ -382,6 +385,7 @@ final class AppModel {
             }
         }
     }
+    @ObservationIgnored private var translationStarting = false
     @ObservationIgnored private var lastSegmentTranslated = false
 
     func transcribeFile(_ url: URL) {

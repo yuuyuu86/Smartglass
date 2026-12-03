@@ -84,6 +84,8 @@ private struct GlassesSettings: View {
                 Text("XIAO ESP32S3 Senseとの通信は暫定仕様です。遅延・画質・音質・同時取得は、実機の到着後に検証します。").foregroundStyle(.secondary)
                 TextField("接続先", text: $settings.data.glassesHost, prompt: Text("smartglasses.local または IPアドレス"))
                 TextField("映像のポート", value: $settings.data.glassesVideoPort, format: .number.grouping(.never))
+                TextField("音声のポート", value: $settings.data.glassesAudioPort, format: .number.grouping(.never))
+                TextField("状態同期のポート", value: $settings.data.glassesControlPort, format: .number.grouping(.never))
                 SecureField("接続トークン(任意)", text: $token).onSubmit { GlassesLink.token = token }
                 Toggle("切断時に自動で再接続", isOn: $settings.data.glassesAutoReconnect)
                 LabeledContent("状態", value: model.glasses.state.label)

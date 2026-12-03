@@ -4,10 +4,11 @@ XIAO ESP32S3 Sense が届いた後、実機で遅延・画質・音質・同時�
 
 | 用途 | 要求 | 応答 |
 |---|---|---|
-| 映像 | `GET :81/stream`(ポートは設定で変更可) | `multipart/x-mixed-replace` のMJPEG。各パートに `Content-Length` を付ける |
+| 映像 | `GET :81/stream` | `multipart/x-mixed-replace` のMJPEG。各パートに `Content-Length` を付ける |
 | 音声 | `GET :82/audio` | 連続したPCM(符号付き16bitリトルエンディアン、16kHz、モノラル、ヘッダーなし) |
 | 状態同期 | `GET :80/sync?rec=0\|1` | `{"button_seq":3,"button":"single","rssi":-52,"battery":86}` |
 
+- ポート番号は、いずれもアプリの設定で変更できます。
 - 接続トークンを設定した場合、全要求に `Authorization: Bearer <トークン>` を付けます。通信自体は暗号化されません。信頼できるWi-Fiで使用してください。
 - Macは約0.4秒ごとに `/sync` を呼び、録画・録音中は `rec=1` を送ります。
 - `button` は `single`、`double`、`long` のいずれかです。操作のたびに `button_seq` を1増やします。

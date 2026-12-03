@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import XCTest
 @testable import SmartGlasses
 
@@ -96,6 +97,34 @@ final class IntegrationTests: XCTestCase {
         for _ in 0..<50 where link.state != .connected { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(link.state, .connected)
         XCTAssertNotNil(hub.latest)
+        link.disconnect()
+    }
+
+    @MainActor func testGlassesAudioAndRecording() async throws {
+        var s = SettingsData()
+        s.glassesHost = "127.0.0.1"
+        s.glassesVideoPort = Int(try env("SG_GLASSES_PORT"))!
+        s.glassesAudioPort = s.glassesVideoPort + 1
+        s.glassesControlPort = s.glassesVideoPort - 1
+        let hub = MediaHub(), link = GlassesLink(hub: hub)
+        nonisolated(unsafe) var count = 0
+        hub.onAudio = { count += $0.count }
+        link.connect(s)
+        for _ in 0..<50 where link.state != .connected { try await Task.sleep(for: .milliseconds(100)) }
+        try await link.startAudio(s)
+        let pixel = try XCTUnwrap(hub.latest)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let r = try MediaRecorder(url: url, videoSize: CGSize(width: CVPixelBufferGetWidth(pixel), height: CVPixelBufferGetHeight(pixel)), includeAudio: true)
+        r.onFailure = { print("RESULT recorder failure", $0 as NSError, ($0 as NSError).userInfo) }
+        hub.recorder = r
+        try await Task.sleep(for: .seconds(16))
+        hub.recorder = nil
+        _ = try await r.finish()
+        let tracks = try await AVURLAsset(url: url).load(.tracks)
+        for t in tracks { print("RESULT track", t.mediaType.rawValue, try await t.load(.timeRange).duration.seconds) }
+        XCTAssertEqual(tracks.count, 2)
+        XCTAssertGreaterThan(count, 16000 * 13)
         link.disconnect()
     }
 }

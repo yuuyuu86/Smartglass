@@ -36,6 +36,7 @@ final class GlassesLink {
     @ObservationIgnored private let hub: MediaHub
     @ObservationIgnored private var videoTask: Task<Void, Never>?
     @ObservationIgnored private var audioTask: Task<Void, Never>?
+    @ObservationIgnored private var audioStart: Task<Void, Error>?
     @ObservationIgnored private var controlTask: Task<Void, Never>?
     @ObservationIgnored private var lastButton: Int?
     static let maximumRetries = 6
@@ -108,7 +109,7 @@ final class GlassesLink {
     /// 録画状態を送り、ボタン操作と電池残量を受け取る。途絶えるとグラス側が自動で消灯する。
     private func sync(_ s: SettingsData, token: String) async {
         let lamp = s.glassesLampSync && isRecording() ? 1 : 0
-        guard let request = Self.request(host: s.glassesHost, port: 80, path: "/sync?rec=\(lamp)", token: token, timeout: 2) else { return }
+        guard let request = Self.request(host: s.glassesHost, port: s.glassesControlPort, path: "/sync?rec=\(lamp)", token: token, timeout: 2) else { return }
         let json = try? await URLSession.shared.data(for: request)
         guard !Task.isCancelled else { return }
         guard let json, (json.1 as? HTTPURLResponse)?.statusCode == 200,
@@ -122,15 +123,25 @@ final class GlassesLink {
         }
     }
 
+    /// 同時に呼ばれても、接続は1本にまとめる。
     func startAudio(_ s: SettingsData) async throws {
         if audioTask != nil { return }
-        guard let request = Self.request(host: s.glassesHost, port: 82, path: "/audio", token: Self.token) else {
+        if let audioStart { return try await audioStart.value }
+        let start = Task { try await openAudio(s) }
+        audioStart = start
+        defer { audioStart = nil }
+        try await start.value
+    }
+
+    private func openAudio(_ s: SettingsData) async throws {
+        guard let request = Self.request(host: s.glassesHost, port: s.glassesAudioPort, path: "/audio", token: Self.token) else {
             throw AppError(title: "グラスの接続先が未設定です", advice: "設定 > スマートグラス で接続先を入力してください。", recovery: .openSettings)
         }
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw AppError(title: "グラスのマイクを使用できません", advice: "ファームウェアの音声配信と接続トークンを確認してください。", recovery: .openSettings)
         }
+        try Task.checkCancellation()
         audioActive = true
         let hub = hub
         audioTask = Task.detached { [weak self] in
@@ -151,7 +162,7 @@ final class GlassesLink {
     }
 
     private func audioEnded() { audioTask = nil; audioActive = false; onAudioLost?() }
-    func stopAudio() { audioTask?.cancel(); audioTask = nil; audioActive = false }
+    func stopAudio() { audioStart?.cancel(); audioTask?.cancel(); audioTask = nil; audioActive = false }
 
     func disconnect() {
         videoTask?.cancel(); videoTask = nil

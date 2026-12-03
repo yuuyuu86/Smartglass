@@ -166,6 +166,22 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(duration, 1.6, accuracy: 0.5)
     }
 
+    /// まとめて届いたWi-Fi映像(時刻がほぼ同じフレーム)でも保存できること。
+    func testRecorderSurvivesBurstFrames() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let r = try MediaRecorder(url: url, videoSize: CGSize(width: 320, height: 240), includeAudio: false)
+        var pixel: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pixel)
+        for i in 0..<180 {
+            for k in 0..<2 { r.append(pixel: pixel!, time: CMTime(seconds: Double(i) / 15 + Double(k) * 0.0003, preferredTimescale: 1_000_000)) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        _ = try await r.finish()
+        let duration = try await AVURLAsset(url: url).load(.duration).seconds
+        XCTAssertEqual(duration, 12, accuracy: 0.3)
+    }
+
     func testRecorderWithoutInputReportsError() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
         let r = try MediaRecorder(url: url, videoSize: nil, includeAudio: true)
