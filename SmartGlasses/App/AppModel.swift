@@ -370,7 +370,8 @@ final class AppModel {
         let s = settings.data
         do {
             let text = try await transcriber.transcribe(samples, engine: s.transcriptionEngine, language: .find(s.sourceLanguage), whisperModel: downloads.url(s.whisperModel))
-            guard !text.isEmpty else { return }
+            // 「。」など記号だけの結果は、雑音の聞き間違いとして捨てる。
+            guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
             transcript += (transcript.isEmpty ? "" : "\n") + text
             guard translate else { return }
             let result = try await translated(text, from: s.sourceLanguage, to: s.targetLanguage)

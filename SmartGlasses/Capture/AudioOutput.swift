@@ -46,6 +46,8 @@ final class AudioOutput {
     private var converter: AVAudioConverter?
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
     private(set) var pending = 0
+    /// 予約した音声がすべて鳴り終わるはずの時刻。
+    private(set) var scheduledEnd = Date.distantPast
     private var generation = 0
     var onIdle: (() -> Void)?
     private var deviceUID = ""
@@ -76,6 +78,7 @@ final class AudioOutput {
     func enqueue(_ buffer: AVAudioPCMBuffer) {
         guard running, buffer.frameLength > 0, let out = convert(buffer) else { return }
         pending += 1
+        scheduledEnd = max(scheduledEnd, Date()).addingTimeInterval(Double(out.frameLength) / format.sampleRate)
         let current = generation
         player.scheduleBuffer(out, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
@@ -99,6 +102,12 @@ final class AudioOutput {
             return buffer
         }
         return error == nil && out.frameLength > 0 ? out : nil
+    }
+
+    /// 出力先が再生完了を知らせない場合(仮想デバイスや切断時)に、待ちを打ち切る。
+    func forceIdle() {
+        generation += 1
+        pending = 0
     }
 
     func stop() {
