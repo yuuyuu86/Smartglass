@@ -56,7 +56,12 @@ static esp_err_t streamHandler(httpd_req_t* req) {
   return result;
 }
 
-// マイクの直流成分(実測で約1400)を取り除く。残すと、アプリが無音を発話と誤判定する。
+// 内蔵マイクの音量を上げる倍率。実測では、50cm先の声が約-47dBFSと小さく、
+// アプリが発話を検出できなかった。8倍(+18dB)で約-29dBFSになる。
+constexpr float MIC_GAIN = 8.0f;
+
+// マイクの直流成分(実測で約1400)を取り除き、音量を上げる。
+// 直流成分が残ると、アプリが無音を発話と誤判定する。
 static void removeOffset(int16_t* samples, size_t count) {
   static float offset = 0;
   static bool primed = false;
@@ -68,7 +73,7 @@ static void removeOffset(int16_t* samples, size_t count) {
   }
   for (size_t i = 0; i < count; i++) {
     offset += (samples[i] - offset) * 0.005f;
-    samples[i] = (int16_t)constrain(samples[i] - offset, -32768.0f, 32767.0f);
+    samples[i] = (int16_t)constrain((samples[i] - offset) * MIC_GAIN, -32768.0f, 32767.0f);
   }
 }
 

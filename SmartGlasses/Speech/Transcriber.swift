@@ -121,8 +121,9 @@ struct SpeechSegmenter {
     mutating func push(_ samples: [Float]) -> [Float]? {
         let loud = AudioLevel.rms(samples) > threshold
         if voiced == 0, !loud {
-            // 発話前は、出だしが切れないよう直前の0.4秒だけ残す。
-            buffer = Array((buffer + samples).suffix(6400))
+            // 発話前は、出だしが切れないよう直前の0.8秒だけ残す。
+            // グラスのマイクでは、小さな声の出だしが検出より先に始まることがある。
+            buffer = Array((buffer + samples).suffix(12800))
             return nil
         }
         buffer += samples
