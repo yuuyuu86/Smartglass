@@ -6,53 +6,50 @@ struct CameraView: View {
 
     var body: some View {
         GeometryReader { g in
-            if expanded { video.padding(12) } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        header
-                        video.frame(height: max(220, min((g.size.width - 48) * 9 / 16, g.size.height - 400)))
-                        controls
-                        results(wide: g.size.width > 620)
-                        quickAccess
-                    }
-                    .padding(24)
+            if expanded {
+                video.padding(12)
+            } else {
+                VStack(spacing: 12) {
+                    video.frame(height: videoHeight(g.size))
+                    primaryControls
+                    toolRow
+                    statusLine
+                    results(wide: g.size.width > 480)
                 }
+                .padding(20)
+            }
+        }
+        .navigationTitle("カメラ")
+        .navigationSubtitle(model.sourceName + (model.videoReady ? " ・ ライブ" : ""))
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                ConnectionBadge()
+                sourceMenu
             }
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 12) {
-                    Text("カメラ").font(.title.bold())
-                    if model.settings.data.videoSource == .glasses {
-                        Pill(text: model.glasses.state.label, icon: "eyeglasses", color: model.glasses.state == .connected ? .green : .orange)
-                    } else {
-                        Pill(text: model.videoReady ? "接続済み" : "未接続", icon: "web.camera", color: model.videoReady ? .green : .orange)
-                    }
+    /// 操作と結果が常に見えるよう、残りの高さから映像の大きさを決める。
+    private func videoHeight(_ size: CGSize) -> CGFloat {
+        let reserved: CGFloat = 40 + 48 + 32 + 12 * 4 + 190 + (model.microphoneInUse || model.busyText != nil ? 24 : 0)
+        return max(180, min((size.width - 40) * 0.66, size.height - reserved))
+    }
+
+    private var sourceMenu: some View {
+        Menu {
+            Section("映像の入力") {
+                ForEach(model.mac.cameras) { c in
+                    Toggle(c.name, isOn: Binding(get: { model.settings.data.videoSource == .mac && model.mac.activeCamera?.id == c.id },
+                                                 set: { _ in model.selectVideo(.mac, camera: c.id) }))
                 }
-                Text(model.sourceName + (model.videoReady ? " ・ ライブ" : "")).foregroundStyle(.secondary)
+                Toggle("スマートグラス", isOn: Binding(get: { model.settings.data.videoSource == .glasses }, set: { _ in model.selectVideo(.glasses) }))
             }
-            Spacer()
-            if let rssi = model.glasses.signal { Label("\(rssi) dBm", systemImage: "wifi").foregroundStyle(.secondary) }
-            if let battery = model.glasses.battery { Label("\(battery)%", systemImage: "battery.50percent").foregroundStyle(.secondary) }
-            Menu {
-                Section("映像の入力") {
-                    ForEach(model.mac.cameras) { c in
-                        Button { model.selectVideo(.mac, camera: c.id) } label: {
-                            if model.settings.data.videoSource == .mac, model.mac.activeCamera?.id == c.id { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
-                        }
-                    }
-                    Button { model.selectVideo(.glasses) } label: {
-                        if model.settings.data.videoSource == .glasses { Label("スマートグラス", systemImage: "checkmark") } else { Text("スマートグラス") }
-                    }
-                }
-                Button("映像を再接続") { Task { await model.startVideo() } }
-            } label: { Image(systemName: "ellipsis") }
-            .menuIndicator(.hidden).fixedSize().disabled(model.isRecording)
-            .help("カメラを切り替える").accessibilityLabel("カメラの切り替え")
+            Button("映像を再接続") { Task { await model.startVideo() } }
+        } label: {
+            Label("映像の入力", systemImage: model.settings.data.videoSource == .glasses ? "eyeglasses" : "web.camera")
         }
+        .disabled(model.isRecording)
+        .help(model.isRecording ? "記録中は切り替えられません" : "映像の入力を切り替える")
     }
 
     private var video: some View {
@@ -63,130 +60,211 @@ struct CameraView: View {
         }
         .clipShape(.rect(cornerRadius: 12))
         .overlay(alignment: .topLeading) {
-            HStack {
+            HStack(spacing: 8) {
                 if model.recording != nil {
-                    badge { Circle().fill(.red).frame(width: 9); Text(model.recording == .video ? "録画中" : "録音中"); ElapsedTime(start: model.recordingStart) }
+                    badge { Circle().fill(.red).frame(width: 8); Text(model.recording == .video ? "録画中" : "録音中"); ElapsedTime(start: model.recordingStart) }
                 } else if model.videoReady {
-                    badge { Circle().fill(.green).frame(width: 9); Text("ライブ") }
+                    badge { Circle().fill(.green).frame(width: 8); Text("ライブ") }
                 }
                 if model.isTranslating { badge { Image(systemName: "translate"); Text("会話翻訳中") } }
+                if model.settings.data.detectionEnabled, model.videoReady {
+                    badge { Image(systemName: "viewfinder"); Text(model.detections.isEmpty ? "認識中" : "\(model.detections.count)件") }
+                }
             }
             .padding(12)
         }
         .overlay(alignment: .topTrailing) {
-            Button { expanded.toggle() } label: {
+            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
                 Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                     .foregroundStyle(.white).padding(8).background(.black.opacity(0.55), in: .rect(cornerRadius: 8))
             }
-            .buttonStyle(.plain).padding(12).accessibilityLabel(expanded ? "映像を縮小" : "映像を拡大")
+            .buttonStyle(.plain).padding(12)
+            .help(expanded ? "映像を縮小" : "映像を拡大").accessibilityLabel(expanded ? "映像を縮小" : "映像を拡大")
         }
     }
 
     private func badge<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 6, content: content).font(.callout).foregroundStyle(.white)
-            .padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.6), in: .rect(cornerRadius: 8))
+        HStack(spacing: 6, content: content).font(.callout.weight(.medium)).foregroundStyle(.white).monospacedDigit()
+            .padding(.horizontal, 10).padding(.vertical, 5).background(.black.opacity(0.6), in: .capsule)
     }
 
     private var placeholder: some View {
         VStack(spacing: 10) {
-            Image(systemName: "video.slash").font(.largeTitle)
+            Image(systemName: "video.slash").font(.largeTitle).foregroundStyle(.white.opacity(0.6))
             if model.settings.data.videoSource == .glasses {
                 Text("グラスの映像: " + model.glasses.state.label).font(.headline)
-                if case .failed(let reason) = model.glasses.state { Text(reason) }
+                if case .failed(let reason) = model.glasses.state { Text(reason).foregroundStyle(.white.opacity(0.8)) }
                 Button(model.glasses.state == .notConfigured ? "接続先を設定" : "再試行") {
                     if model.glasses.state == .notConfigured { model.section = .settings } else { model.glasses.connect(model.settings.data) }
                 }
             } else if model.mac.cameraAccess == .denied || model.mac.cameraAccess == .restricted {
                 Text("カメラの使用が許可されていません").font(.headline)
-                Text("システム設定 > プライバシーとセキュリティ > カメラ でオンにしてください。")
+                Text("システム設定 > プライバシーとセキュリティ > カメラ でオンにしてください。").foregroundStyle(.white.opacity(0.8))
                 Button("システム設定を開く") { model.recover(AppError(title: "", advice: "", recovery: .cameraPrivacy)) }
             } else if model.mac.cameras.isEmpty {
                 Text("カメラが見つかりません").font(.headline)
-                Text("カメラを接続してから再試行してください。")
+                Text("カメラを接続してから再試行してください。").foregroundStyle(.white.opacity(0.8))
                 Button("再試行") { Task { await model.startVideo() } }
             } else {
+                ProgressView().controlSize(.small).tint(.white)
                 Text("カメラを準備しています").font(.headline)
-                Button("再試行") { Task { await model.startVideo() } }
             }
         }
         .foregroundStyle(.white).multilineTextAlignment(.center).padding()
     }
 
-    private var controls: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                ActionButton(title: "写真", icon: "camera") { model.takePhoto() }.disabled(!model.videoReady)
-                ActionButton(title: model.recording == .video ? "録画を停止" : "録画", icon: model.recording == .video ? "stop.fill" : "record.circle", active: true, tint: .red) { model.perform(.video) }
-                    .disabled(model.recordingBusy || model.recording == .audio || (!model.videoReady && model.recording == nil))
-                ActionButton(title: model.recording == .audio ? "録音を停止" : "録音", icon: model.recording == .audio ? "stop.fill" : "mic", active: model.recording == .audio, tint: .red) { model.perform(.audio) }
-                    .disabled(model.recordingBusy || model.recording == .video)
-                ActionButton(title: model.isTranslating ? "翻訳を停止" : "会話翻訳", icon: "translate", active: model.isTranslating) { model.perform(.translate) }
+    /// よく使う4つの操作。A案に合わせ、録画を最も目立たせる。
+    private var primaryControls: some View {
+        HStack(spacing: 10) {
+            ActionButton(title: "写真", icon: "camera") { model.takePhoto() }
+                .disabled(!model.videoReady)
+                .help(shortcutHelp(.photo, "写真を撮る"))
+            Group {
+                if model.recording == .video {
+                    ActionButton(title: "録画を停止", icon: "stop.fill", style: .prominent, tint: .red) { model.perform(.video) }
+                } else {
+                    ActionButton(title: "録画", icon: "record.circle", style: .tinted, tint: .red) { model.perform(.video) }
+                }
             }
+            .disabled(model.recordingBusy || model.recording == .audio || (!model.videoReady && model.recording == nil))
+            .help(shortcutHelp(.video, model.recording == .video ? "録画を停止" : "録画を開始"))
+            .frame(maxWidth: .infinity)
+            CircleButton(icon: model.recording == .audio ? "stop.fill" : "mic.fill", active: model.recording == .audio, tint: .red) { model.perform(.audio) }
+                .disabled(model.recordingBusy || model.recording == .video)
+                .help(shortcutHelp(.audio, model.recording == .audio ? "録音を停止" : "録音を開始"))
+                .accessibilityLabel(model.recording == .audio ? "録音を停止" : "録音")
+            ActionButton(title: model.isTranslating ? "翻訳を停止" : "会話翻訳", icon: "translate", style: model.isTranslating ? .prominent : .plain) { model.perform(.translate) }
+                .help(shortcutHelp(.translate, model.isTranslating ? "会話翻訳を停止" : "会話翻訳を開始"))
+        }
+    }
+
+    private var toolRow: some View {
+        HStack(spacing: 8) {
+            ToolButton(title: "文字翻訳", icon: "text.viewfinder") { model.translateText() }
+                .disabled(!model.videoReady || model.busyText != nil)
+                .help("写っている文字を読み取って翻訳する")
+            ToolButton(title: "物体認識", icon: "viewfinder", active: model.settings.data.detectionEnabled) { model.toggleDetection() }
+                .help(model.settings.data.detectionEnabled ? "物体認識を止める" : "人や車などを映像の上に表示する")
+            ToolButton(title: "AIに質問", icon: "sparkles") { model.sheet = .ask }
+                .help(shortcutHelp(.ask, "写真についてAIに質問する"))
+            ToolButton(title: "GPT-Live", icon: "waveform.circle") { model.sheet = .live }
+                .help("AIと音声で会話する(API料金がかかります)")
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private var statusLine: some View {
+        if model.microphoneInUse || model.busyText != nil {
             HStack(spacing: 10) {
-                ActionButton(title: "文字翻訳", icon: "text.viewfinder") { model.translateText() }.disabled(!model.videoReady || model.busyText != nil)
-                ActionButton(title: "物体認識", icon: "viewfinder", active: model.settings.data.detectionEnabled) { model.toggleDetection() }
-                ActionButton(title: "AIに質問", icon: "sparkles") { model.sheet = .ask }
-                ActionButton(title: "GPT-Live", icon: "waveform.circle") { model.sheet = .live }
+                if model.microphoneInUse {
+                    Label(model.microphoneName, systemImage: "mic").font(.callout).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    LevelMeter(level: model.level).frame(maxWidth: 220)
+                }
+                if let busy = model.busyText {
+                    ProgressView().controlSize(.small)
+                    Text(busy).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
-            if model.microphoneInUse { LevelMeter(level: model.level) }
-            if let busy = model.busyText { HStack { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary); Spacer() } }
+            .frame(height: 24)
         }
     }
 
     @ViewBuilder private func results(wide: Bool) -> some View {
-        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(spacing: 14))
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
         layout {
-            ResultCard(title: "文字起こし", icon: "doc.text", text: model.transcript, language: model.settings.data.sourceLanguage,
-                       placeholder: "会話翻訳・録音・文字翻訳の原文がここに表示されます", live: model.isTranslating || model.isLiveTranscribing)
-            ResultCard(title: "翻訳", icon: "translate", text: model.translation, language: model.settings.data.targetLanguage,
-                       placeholder: "翻訳結果がここに表示されます", live: model.isTranslating)
+            ResultCard(kind: .source, text: model.transcript, live: model.isTranslating || model.isLiveTranscribing)
+            ResultCard(kind: .translation, text: model.translation, live: model.isTranslating)
         }
-        LanguageBar()
+        .frame(maxHeight: .infinity)
     }
 
-    private var quickAccess: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("クイックアクセス").font(.headline)
-            HStack(spacing: 10) {
-                ForEach([AppSection.library, .history, .diagnostics, .settings]) { s in
-                    ActionButton(title: s.label, icon: s.icon) { model.section = s }
+    private func shortcutHelp(_ action: AppAction, _ text: String) -> String {
+        "\(text)(\(model.settings.shortcut(for: action).display))"
+    }
+}
+
+/// タイトルバーに出す接続状態。
+struct ConnectionBadge: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        HStack(spacing: 10) {
+            if model.settings.data.videoSource == .glasses {
+                let ok = model.glasses.state == .connected
+                Label(model.glasses.state.label, systemImage: "eyeglasses").foregroundStyle(ok ? .green : .orange)
+                if let rssi = model.glasses.signal {
+                    Label("\(rssi) dBm", systemImage: rssi > -70 ? "wifi" : "wifi.exclamationmark")
+                        .foregroundStyle(rssi > -75 ? Color.secondary : Color.orange)
+                        .help(rssi > -75 ? "Wi-Fiの電波" : "Wi-Fiの電波が弱めです。アンテナと距離を確認してください")
                 }
+                if let battery = model.glasses.battery { Label("\(battery)%", systemImage: "battery.50percent").foregroundStyle(.secondary) }
+            } else {
+                Label(model.videoReady ? "接続済み" : "未接続", systemImage: "web.camera").foregroundStyle(model.videoReady ? .green : .orange)
             }
         }
+        .labelStyle(.titleAndIcon)
+        .font(.callout)
+        .monospacedDigit()
+        .padding(.horizontal, 6)
     }
 }
 
 struct ResultCard: View {
+    enum Kind { case source, translation }
     @Environment(AppModel.self) private var model
-    let title: String
-    let icon: String
+    let kind: Kind
     let text: String
-    let language: String
-    let placeholder: String
     let live: Bool
+
+    private var language: String { kind == .source ? model.settings.data.sourceLanguage : model.settings.data.targetLanguage }
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label(title, systemImage: icon).font(.headline)
-                    Spacer()
-                    if live { Pill(text: "ライブ", color: .green) } else { Text(AppLanguage.name(language)).font(.caption).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Label(kind == .source ? "原文" : "翻訳", systemImage: kind == .source ? "doc.text" : "translate").font(.headline)
+                    if kind == .translation { LanguageMenu() } else { Text(AppLanguage.name(language)).font(.callout).foregroundStyle(.secondary) }
+                    if live { Pill(text: "ライブ", color: .green) }
+                    Spacer(minLength: 4)
+                    Group {
+                        Button { model.copy(text) } label: { Image(systemName: "doc.on.doc") }
+                            .help("コピー").accessibilityLabel(kind == .source ? "原文をコピー" : "翻訳をコピー")
+                        SpeakButton(text: text, language: language)
+                    }
+                    .buttonStyle(.borderless).disabled(text.isEmpty)
                 }
-                ScrollView {
-                    Text(text.isEmpty ? placeholder : text).foregroundStyle(text.isEmpty ? .secondary : .primary)
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                if text.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: kind == .source ? "waveform" : "character.bubble").font(.title2)
+                        Text(kind == .source ? "会話翻訳・録音・文字翻訳で\n読み取った文章が表示されます" : "翻訳した文章が表示されます")
+                            .multilineTextAlignment(.center)
+                    }
+                    .font(.callout).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(lines.indices, id: \.self) { i in
+                                // 最新の1文を強調し、前の文は薄くする。
+                                Text(lines[i])
+                                    .font(i == lines.count - 1 ? .title3 : .body)
+                                    .foregroundStyle(i == lines.count - 1 ? .primary : .secondary)
+                            }
+                        }
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .defaultScrollAnchor(.top, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 }
-                .defaultScrollAnchor(live ? .bottom : .top)
-                .frame(height: 90)
-                HStack(spacing: 14) {
-                    Spacer()
-                    Button { model.copy(text) } label: { Image(systemName: "doc.on.doc") }.help("コピー").accessibilityLabel("\(title)をコピー")
-                    SpeakButton(text: text, language: language)
+                if kind == .translation, model.settings.data.sourceLanguage == model.settings.data.targetLanguage {
+                    Label("翻訳元と翻訳先が同じです", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
                 }
-                .buttonStyle(.borderless).disabled(text.isEmpty)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(maxHeight: .infinity)
     }
 }
 

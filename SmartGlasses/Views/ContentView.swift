@@ -35,7 +35,6 @@ struct ContentView: View {
             }
             .overlay(alignment: .bottom) { NoticeView() }
         }
-        .navigationTitle("")
         .toolbar {
             if let kind = model.recording {
                 ToolbarItem(placement: .principal) {

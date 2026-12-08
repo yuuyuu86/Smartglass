@@ -15,6 +15,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .padding(.top, 12)
+        .navigationTitle("設定")
     }
 }
 
@@ -57,9 +58,13 @@ private struct DeviceSettings: View {
             .disabled(model.microphoneInUse)
             Section("音声出力") {
                 Picker("出力先", selection: $settings.data.outputDeviceUID) {
-                    Text("macOSの標準").tag("")
+                    Text("macOSの標準" + (AudioOutputDevices.defaultOutputName().map { "(\($0))" } ?? "")).tag("")
                     ForEach(outputs) { Text($0.name).tag($0.id) }
                     if !settings.data.outputDeviceUID.isEmpty, !outputs.contains(where: { $0.id == settings.data.outputDeviceUID }) { Text("未接続の出力先").tag(settings.data.outputDeviceUID) }
+                }
+                if AudioOutputDevices.isVirtual(uid: settings.data.outputDeviceUID) {
+                    Label("この出力先は仮想デバイスです。読み上げやテスト音が、イヤホンやスピーカーから聞こえないことがあります。", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).font(.callout)
                 }
                 Button("テスト音を鳴らす") { do { try model.speech.playTone(deviceUID: settings.data.outputDeviceUID) } catch { model.show(error, "音を再生できません") } }
             }

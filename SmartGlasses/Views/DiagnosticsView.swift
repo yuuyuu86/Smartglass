@@ -35,11 +35,11 @@ struct DiagnosticsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                PageHeader(title: "接続テスト", subtitle: "項目ごとに実際の動作を確認します") { EmptyView() }
                 ForEach(Check.allCases) { check in
                     Card {
                         HStack(alignment: .center, spacing: 14) {
-                            Image(systemName: check.icon).frame(width: 24)
+                            let (icon, color) = statusIcon(check)
+                            Image(systemName: icon).font(.title3).foregroundStyle(color).frame(width: 28)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(check.label).font(.headline)
                                 detail(check)
@@ -50,7 +50,32 @@ struct DiagnosticsView: View {
                     }
                 }
             }
-            .padding(24)
+            .padding(20)
+        }
+        .navigationTitle("接続テスト")
+        .navigationSubtitle("項目ごとに実際の動作を確認します")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("すべてテスト", systemImage: "play.fill") { Task { await runAll() } }
+                    .labelStyle(.titleAndIcon)
+                    .disabled(Check.allCases.contains(where: isRunning))
+                    .help("音声出力以外の項目を順に確認します")
+            }
+        }
+    }
+
+    /// 音声出力は人の確認が要るため除く。
+    private func runAll() async {
+        for check in Check.allCases where check != .output { await run(check) }
+    }
+
+    private func statusIcon(_ check: Check) -> (String, Color) {
+        switch results[check] {
+        case nil: (check.icon, .secondary)
+        case .running: (check.icon, .accentColor)
+        case .passed: ("checkmark.circle.fill", .green)
+        case .failed: ("xmark.circle.fill", .red)
+        case .unknown, .ask: ("questionmark.circle.fill", .orange)
         }
     }
 

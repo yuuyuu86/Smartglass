@@ -8,15 +8,20 @@ struct TranscribeView: View {
     var body: some View {
         @Bindable var model = model
         @Bindable var settings = model.settings
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeader(title: "録音・文字起こし", subtitle: "マイク: " + model.microphoneName) { LanguageBar() }
+        VStack(alignment: .leading, spacing: 14) {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 12) {
-                        ActionButton(title: model.recording == .audio ? "録音を停止" : "録音を開始", icon: model.recording == .audio ? "stop.fill" : "mic", active: true, tint: .red) { model.perform(.audio) }
+                        ActionButton(title: model.recording == .audio ? "録音を停止" : "録音を開始", icon: model.recording == .audio ? "stop.fill" : "mic.fill",
+                                     style: model.recording == .audio ? .prominent : .tinted, tint: .red) { model.perform(.audio) }
                             .frame(width: 170).disabled(model.recordingBusy || model.recording == .video)
-                        if model.recording == .audio { Label { ElapsedTime(start: model.recordingStart) } icon: { Image(systemName: "record.circle.fill").foregroundStyle(.red) } }
-                        LevelMeter(level: model.level)
+                        if model.recording == .audio {
+                            ElapsedTime(start: model.recordingStart).font(.title3.monospacedDigit())
+                            LevelMeter(level: model.level).frame(maxWidth: 260)
+                        } else {
+                            Text(model.recording == .video ? "録画中は録音できません" : "マイク: " + model.microphoneName).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
                     }
                     HStack {
                         Toggle("録音しながら文字起こし", isOn: $settings.data.liveTranscribeWhileRecording).disabled(model.recording == .audio)
@@ -42,7 +47,10 @@ struct TranscribeView: View {
                 VStack(spacing: 14) { editor; translated }
             }
         }
-        .padding(24)
+        .padding(20)
+        .navigationTitle("録音・文字起こし")
+        .navigationSubtitle("マイク: " + model.microphoneName)
+        .toolbar { ToolbarItem(placement: .primaryAction) { LanguageMenu() } }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.audio, .movie]) { result in
             switch result {
             case .success(let url): model.transcribeFile(url)
@@ -57,6 +65,12 @@ struct TranscribeView: View {
             VStack(alignment: .leading) {
                 HStack { Label("文字起こし", systemImage: "doc.text").font(.headline); Spacer(); if model.isLiveTranscribing { Pill(text: "ライブ", color: .green) } }
                 TextEditor(text: $model.transcript).font(.body).scrollContentBackground(.hidden).frame(minHeight: 110).accessibilityLabel("文字起こしの編集")
+                    .overlay(alignment: .topLeading) {
+                        if model.transcript.isEmpty {
+                            Text("録音するか、ファイルを選ぶと、ここに文字起こしが表示されます。直接入力・編集もできます。")
+                                .foregroundStyle(.tertiary).padding(.leading, 5).allowsHitTesting(false)
+                        }
+                    }
                 if let source = model.transcriptSource { Text("元の音声: " + source.lastPathComponent).font(.caption).foregroundStyle(.secondary) }
                 HStack(spacing: 12) {
                     Button("翻訳") { model.translateTranscript() }.disabled(model.busyText != nil)

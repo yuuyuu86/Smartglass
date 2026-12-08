@@ -2,6 +2,28 @@ import AVFoundation
 import CoreAudio
 
 enum AudioOutputDevices {
+    /// 画面録画ソフトなどの仮想デバイスかどうか。音が実際には鳴らないことがある。
+    static func isVirtual(uid: String) -> Bool {
+        guard let id = uid.isEmpty ? defaultOutput() : self.id(uid: uid) else { return false }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var transport: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &transport) == noErr else { return false }
+        return transport == kAudioDeviceTransportTypeVirtual
+    }
+
+    static func defaultOutput() -> AudioObjectID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var id = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        return AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr && id != 0 ? id : nil
+    }
+
+    static func defaultOutputName() -> String? {
+        guard let id = defaultOutput() else { return nil }
+        return list().first { AudioOutputDevices.id(uid: $0.id) == id }?.name
+    }
+
     static func list() -> [DeviceInfo] {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0

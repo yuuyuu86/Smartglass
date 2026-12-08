@@ -42,40 +42,130 @@ struct VerifiedTag: View {
 }
 
 struct ActionButton: View {
+    enum Style { case plain, tinted, prominent }
     let title: String
     let icon: String
     var active = false
+    var style: Style?
     var tint: Color = .accentColor
     let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
     var body: some View {
+        let style = self.style ?? (active ? .tinted : .plain)
         Button(action: action) {
             Label(title, systemImage: icon)
+                .font(.body.weight(style == .plain ? .regular : .semibold))
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9).padding(.horizontal, 8)
-                .foregroundStyle(active ? tint : .primary)
-                .background(active ? tint.opacity(0.14) : Color(nsColor: .controlBackgroundColor), in: .capsule)
-                .overlay(Capsule().strokeBorder(active ? tint.opacity(0.5) : Color(nsColor: .separatorColor)))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .padding(.horizontal, 10)
+                .foregroundStyle(foreground(style))
+                .background(background(style), in: .capsule)
+                .overlay(Capsule().strokeBorder(border(style)))
                 .contentShape(.capsule)
+                .opacity(enabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func foreground(_ s: Style) -> Color { s == .prominent ? .white : s == .tinted ? tint : .primary }
+    private func background(_ s: Style) -> Color {
+        switch s {
+        case .plain: Color(nsColor: .controlBackgroundColor)
+        case .tinted: tint.opacity(0.14)
+        case .prominent: tint
+        }
+    }
+    private func border(_ s: Style) -> Color {
+        switch s {
+        case .plain: Color(nsColor: .separatorColor)
+        case .tinted: tint.opacity(0.45)
+        case .prominent: .clear
+        }
+    }
+}
+
+/// 押したときに少し沈む。
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .brightness(configuration.isPressed ? -0.05 : 0)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// A案のマイクの丸ボタン。
+struct CircleButton: View {
+    let icon: String
+    var active = false
+    var tint: Color = .red
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(active ? .white : Color.primary)
+                .frame(width: 44, height: 44)
+                .background(active ? tint : Color(nsColor: .controlBackgroundColor), in: .circle)
+                .overlay(Circle().strokeBorder(active ? .clear : Color(nsColor: .separatorColor)))
+                .contentShape(.circle)
+                .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(PressStyle())
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
-struct PageHeader<Trailing: View>: View {
+/// 補助の操作に使う小さなボタン。
+struct ToolButton: View {
     let title: String
-    var subtitle: String?
-    @ViewBuilder var trailing: Trailing
+    let icon: String
+    var active = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
     var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.title.bold())
-                if let subtitle { Text(subtitle).foregroundStyle(.secondary) }
-            }
-            Spacer()
-            trailing
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.callout)
+                .lineLimit(1)
+                .padding(.horizontal, 12).frame(height: 30)
+                .foregroundStyle(active ? Color.accentColor : Color.primary)
+                .background(active ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05), in: .capsule)
+                .overlay(Capsule().strokeBorder(active ? Color.accentColor.opacity(0.45) : .clear))
+                .contentShape(.capsule)
+                .opacity(enabled ? 1 : 0.45)
         }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// 「英語 → 日本語」の形で翻訳言語を選ぶ。
+struct LanguageMenu: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        @Bindable var settings = model.settings
+        Menu {
+            Picker("翻訳元", selection: $settings.data.sourceLanguage) { ForEach(AppLanguage.all) { Text($0.name).tag($0.id) } }
+            Picker("翻訳先", selection: $settings.data.targetLanguage) { ForEach(AppLanguage.all) { Text($0.name).tag($0.id) } }
+            Divider()
+            Button("言語を入れ替える", systemImage: "arrow.left.arrow.right") {
+                (settings.data.sourceLanguage, settings.data.targetLanguage) = (settings.data.targetLanguage, settings.data.sourceLanguage)
+            }
+        } label: {
+            Text("\(AppLanguage.name(settings.data.sourceLanguage)) → \(AppLanguage.name(settings.data.targetLanguage))")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .help("翻訳元と翻訳先の言語を選ぶ")
+        .accessibilityLabel("翻訳言語")
     }
 }
 
@@ -124,6 +214,9 @@ struct LanguageBar: View {
             } label: { Image(systemName: "arrow.left.arrow.right") }
             .buttonStyle(.borderless).help("言語を入れ替える").accessibilityLabel("言語を入れ替える")
             LanguagePicker(label: "翻訳先", selection: $settings.data.targetLanguage)
+            if settings.data.sourceLanguage == settings.data.targetLanguage {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("翻訳元と翻訳先が同じです")
+            }
         }
         .labelsHidden()
         .fixedSize()
